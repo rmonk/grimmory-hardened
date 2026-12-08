@@ -29,10 +29,20 @@ $docker run -d --name "$name-db" --network "$net" --network-alias mariadb \
   docker.io/library/mariadb:11.8 >/dev/null
 
 echo "smoke: waiting for mariadb"
+# Log in over TCP as the app does. On first start the entrypoint runs a temporary server without
+# networking; it answers on the socket (-h localhost), then shuts down before the real one starts.
+db_ready=
 for _ in $(seq 60); do
-  $docker exec "$name-db" mariadb-admin ping -h localhost -uroot -psmoke --silent >/dev/null 2>&1 && break
+  if $docker exec "$name-db" mariadb --protocol=tcp -h 127.0.0.1 -ugrimmory -psmoke \
+      -e 'SELECT 1' grimmory >/dev/null 2>&1; then
+    db_ready=1; break
+  fi
   sleep 2
 done
+if [ -z "$db_ready" ]; then
+  echo "smoke: FAIL mariadb not ready"; $docker logs --tail 40 "$name-db" 2>&1 || true
+  exit 1
+fi
 
 $docker run -d --name "$name-app" --network "$net" \
   -e USER_ID=1000 -e GROUP_ID=1000 -e TZ=UTC \
