@@ -58,21 +58,19 @@ def main(path):
     )
 
     # 2. Gradle: apply the security-floor init script and rewrite the lockfile.
-    #    --write-locks is needed on both runs because `COPY backend/ ./` restores
-    #    upstream's gradle.lockfile between them.
+    #    Since v3.7.0 upstream has a single Gradle run (bootJar) after `COPY backend/ ./`;
+    #    --write-locks lets the init script's raised versions replace upstream's
+    #    gradle.lockfile entries.
     init = "--init-script /workspace/hardening/security-overrides.init.gradle.kts"
     text = sub_once(
         text,
-        r'^(COPY backend/gradlew [^\n]*\n)',
+        r'^(COPY backend/ \./\n)',
         r'\1COPY hardening/security-overrides.init.gradle.kts /workspace/hardening/\n',
         "copy init script",
     )
-    text = sub_once(
-        text,
-        r'\./gradlew --no-daemon dependencies\b',
-        f"./gradlew --no-daemon {init} dependencies --write-locks",
-        "gradle dependencies",
-    )
+    if re.search(r'\./gradlew --no-daemon(?![^\n]*bootJar)', text):
+        sys.exit("harden-dockerfile: upstream runs Gradle outside bootJar again; "
+                 "that run would skip the security init script, update scripts/harden-dockerfile.py")
     text = sub_once(
         text,
         r'\./gradlew --no-daemon (-PfrontendDistDir=\S+) bootJar\b',
